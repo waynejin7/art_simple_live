@@ -41,10 +41,23 @@ import 'package:simple_live_app/modules/mine/account/account_page.dart';
 import 'package:simple_live_app/modules/mine/account/bilibili/qr_login_controller.dart';
 import 'package:simple_live_app/modules/mine/account/bilibili/qr_login_page.dart';
 import 'package:simple_live_app/modules/mine/account/bilibili/web_login_controller.dart';
+import 'package:simple_live_app/modules/mine/account/bilibili/web_login_linux.dart';
 import 'package:simple_live_app/modules/mine/account/bilibili/web_login_page.dart';
 import 'package:simple_live_app/modules/mine/account/douyin/web_login_controller.dart';
+import 'package:simple_live_app/modules/mine/account/douyin/web_login_linux.dart';
+import 'package:simple_live_app/modules/mine/account/douyu/web_login_controller.dart';
+import 'package:simple_live_app/modules/mine/account/douyu/web_login_linux.dart';
+import 'package:simple_live_app/modules/mine/account/douyu/web_login_page.dart';
+import 'package:simple_live_app/modules/mine/account/huya/qr_login_controller.dart';
+import 'package:simple_live_app/modules/mine/account/huya/qr_login_page.dart';
+import 'package:simple_live_app/modules/mine/account/huya/web_login_controller.dart';
+import 'package:simple_live_app/modules/mine/account/huya/web_login_linux.dart';
+import 'package:simple_live_app/modules/mine/account/huya/web_login_page.dart';
+import 'package:simple_live_app/modules/mine/account/kuaishou/qr_login_controller.dart';
+import 'package:simple_live_app/modules/mine/account/kuaishou/qr_login_page.dart';
 import 'package:simple_live_app/modules/mine/account/douyin/web_login_page.dart';
 import 'package:simple_live_app/modules/mine/account/kuaishou/web_login_controller.dart';
+import 'package:simple_live_app/modules/mine/account/kuaishou/web_login_linux.dart';
 import 'package:simple_live_app/modules/mine/account/kuaishou/web_login_page.dart';
 import 'package:simple_live_app/modules/settings/appstyle_setting_page.dart';
 import 'package:simple_live_app/modules/settings/auto_exit_settings_page.dart';
@@ -261,7 +274,13 @@ class AppPages {
       name: RoutePath.kBiliBiliWebLogin,
       page: () => const BiliBiliWebLoginPage(),
       bindings: [
-        BindingsBuilder.put(() => BiliBiliWebLoginController()),
+        BindingsBuilder(() {
+          if (Platform.isLinux) {
+            Get.put<BiliBiliWebLoginControllerLinux>(BiliBiliWebLoginControllerLinux());
+          } else {
+            Get.put<BiliBiliWebLoginController>(BiliBiliWebLoginController());
+          }
+        }),
       ],
     ),
     //哔哩哔哩二维码登录
@@ -277,7 +296,14 @@ class AppPages {
       name: RoutePath.kDouyinWebLogin,
       page: () => const DouyinWebLoginPage(),
       bindings: [
-        BindingsBuilder.put(() => DouyinWebLoginController()),
+        BindingsBuilder(() {
+          // 三元表达式会被推断为公共父类类型导致 GetX 注册错类型，必须显式泛型
+          if (Platform.isLinux) {
+            Get.put<DouyinWebLoginControllerLinux>(DouyinWebLoginControllerLinux());
+          } else {
+            Get.put<DouyinWebLoginController>(DouyinWebLoginController());
+          }
+        }),
       ],
     ),
     //快手Web登录
@@ -285,7 +311,57 @@ class AppPages {
       name: RoutePath.kKuaishouWebLogin,
       page: () => const KuaishouWebLoginPage(),
       bindings: [
-        BindingsBuilder.put(() => KuaishouWebLoginController()),
+        BindingsBuilder(() {
+          if (Platform.isLinux) {
+            Get.put<KuaishouWebLoginControllerLinux>(KuaishouWebLoginControllerLinux());
+          } else {
+            Get.put<KuaishouWebLoginController>(KuaishouWebLoginController());
+          }
+        }),
+      ],
+    ),
+    //虎牙Web登录
+    GetPage(
+      name: RoutePath.kHuyaWebLogin,
+      page: () => const HuyaWebLoginPage(),
+      bindings: [
+        BindingsBuilder(() {
+          if (Platform.isLinux) {
+            Get.put<HuyaWebLoginControllerLinux>(HuyaWebLoginControllerLinux());
+          } else {
+            Get.put<HuyaWebLoginController>(HuyaWebLoginController());
+          }
+        }),
+      ],
+    ),
+    //斗鱼Web登录
+    GetPage(
+      name: RoutePath.kDouyuWebLogin,
+      page: () => const DouyuWebLoginPage(),
+      bindings: [
+        BindingsBuilder(() {
+          if (Platform.isLinux) {
+            Get.put<DouyuWebLoginControllerLinux>(DouyuWebLoginControllerLinux());
+          } else {
+            Get.put<DouyuWebLoginController>(DouyuWebLoginController());
+          }
+        }),
+      ],
+    ),
+    //快手二维码登录
+    GetPage(
+      name: RoutePath.kKuaishouQRLogin,
+      page: () => const KuaishouQRLoginPage(),
+      bindings: [
+        BindingsBuilder.put(() => KuaishouQRLoginController()),
+      ],
+    ),
+    //虎牙二维码登录
+    GetPage(
+      name: RoutePath.kHuyaQRLogin,
+      page: () => const HuyaQRLoginPage(),
+      bindings: [
+        BindingsBuilder.put(() => HuyaQRLoginController()),
       ],
     ),
     // 数据同步

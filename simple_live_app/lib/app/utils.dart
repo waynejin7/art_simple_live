@@ -225,7 +225,7 @@ class Utils {
                 ),
               ),
               Expanded(
-                child: child,
+                child: SingleChildScrollView(child: child),
               ),
             ],
           ),
@@ -418,6 +418,9 @@ class Utils {
   }
 
   static String onlineToString(int num) {
+    if (num < 0) {
+      return "-";
+    }
     if (num >= 10000) {
       return "${(num / 10000.0).toStringAsFixed(1)}万";
     }

@@ -5,6 +5,7 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:simple_live_core/src/common/http_client.dart';
 import 'package:simple_live_core/src/common/kuaishou_live_link.dart';
+import 'package:simple_live_core/src/common/kuaishou_kww.dart';
 import 'package:simple_live_core/src/common/platform_identity.dart';
 import 'package:simple_live_core/src/danmaku/kuaishou_danmaku.dart';
 import 'package:simple_live_core/src/interface/live_danmaku.dart';
@@ -33,6 +34,9 @@ class KuaishouSite extends LiveSite {
 
   String cookie = '';
   Map<String, String> cookieObj = {};
+
+  /// 直播搜索最大翻页深度：接口对超出范围的 page 可能重复返回首页数据
+  static const int _maxSearchPages = 10;
 
   static const List<String> _imageExtensions = [
     'svgz',
@@ -274,7 +278,7 @@ class KuaishouSite extends LiveSite {
           title: item['caption']?.toString() ?? '',
           cover: cover,
           userName: item["author"]["name"]?.toString() ?? '',
-          online: _parseInt(item["watchingCount"]),
+          online: parseCardOnline(item["watchingCount"]),
         ),
       );
     }
@@ -306,7 +310,7 @@ class KuaishouSite extends LiveSite {
               title: resolveRoomTitle(titem),
               cover: cover,
               userName: author["name"]?.toString() ?? '',
-              online: _parseInt(titem["watchingCount"]),
+              online: parseCardOnline(titem["watchingCount"]),
             ),
           );
         }
@@ -368,7 +372,12 @@ class KuaishouSite extends LiveSite {
       }
     }
 
-    return LiveSearchRoomResult(hasMore: list.isNotEmpty, items: items);
+    return LiveSearchRoomResult(
+      // 快手该接口对超出范围的 page 可能重复返回首页数据，
+      // 限制最大翻页深度避免下拉刷新无限请求
+      hasMore: list.isNotEmpty && page < _maxSearchPages,
+      items: items,
+    );
   }
 
   Future<LiveSearchRoomResult> _searchRoomsByOverview(String keyword) async {
@@ -520,7 +529,7 @@ class KuaishouSite extends LiveSite {
       cover: cover,
       userName:
           author["name"]?.toString() ?? item["userName"]?.toString() ?? '',
-      online: _parseInt(item["watchingCount"]),
+      online: parseCardOnline(item["watchingCount"]),
     );
   }
 
@@ -551,6 +560,18 @@ class KuaishouSite extends LiveSite {
     await _getCookie(url);
     await _registerDid();
 
+    LiveRoomDetail? cookieDetail;
+    if (_currentCookieHeader().isNotEmpty) {
+      cookieDetail = await _loadRoomDetail(
+        url: url,
+        roomId: roomId,
+        headers: _headersWithCookie,
+      );
+      if (cookieDetail != null && cookieDetail.status) {
+        return cookieDetail;
+      }
+    }
+
     final anonymousDetail = await _loadRoomDetail(
       url: url,
       roomId: roomId,
@@ -559,25 +580,11 @@ class KuaishouSite extends LiveSite {
     if (anonymousDetail?.status == true) {
       return anonymousDetail!;
     }
-
-    LiveRoomDetail? cookieDetail;
-    if (_currentCookieHeader().isNotEmpty) {
-      cookieDetail = await _loadRoomDetail(
-        url: url,
-        roomId: roomId,
-        headers: _headersWithCookie,
-      );
-      if (cookieDetail != null &&
-          (cookieDetail.status || anonymousDetail == null)) {
-        return cookieDetail;
-      }
-    }
-
-    if (anonymousDetail != null) {
-      return anonymousDetail;
-    }
     if (cookieDetail != null) {
       return cookieDetail;
+    }
+    if (anonymousDetail != null) {
+      return anonymousDetail;
     }
     throw StateError("快手直播间状态暂时不可用");
   }
@@ -682,13 +689,32 @@ class KuaishouSite extends LiveSite {
         cover = '$cover.jpg';
       }
 
+      // 快手风控/校验页（errorType.type == 22）：页面没有有效直播数据，
+      // 返回占位详情避免把房间误判为下播；online 传 -1 交由上层保留旧值
+      if (isRiskControlRoom(first)) {
+        return LiveRoomDetail(
+          roomId: author["id"]?.toString() ?? roomId,
+          title: resolveRoomTitle(first),
+          cover: cover,
+          userName: author["name"]?.toString() ?? '',
+          userAvatar: author["avatar"]?.toString() ?? '',
+          online: -1,
+          status: false,
+          url:
+              KuaishouLiveLink.publicRoomUri(
+                author["id"]?.toString() ?? roomId,
+              )?.toString() ??
+              "https://live.kuaishou.com/u/$roomId",
+        );
+      }
+
       return LiveRoomDetail(
         roomId: author["id"]?.toString() ?? roomId,
         title: resolveRoomTitle(first),
         cover: cover,
         userName: author["name"]?.toString() ?? '',
         userAvatar: author["avatar"]?.toString() ?? '',
-        online: isLiving ? _parseInt(gameInfo["watchingCount"]) : 0,
+        online: isLiving ? resolveRoomOnline(first) : 0,
         introduction: author["description"]?.toString(),
         notice: author["description"]?.toString(),
         status: isLiving,
@@ -726,7 +752,9 @@ class KuaishouSite extends LiveSite {
       userAvatar: '',
       online: 0,
       status: false,
-      url: '',
+      url:
+          KuaishouLiveLink.publicRoomUri(roomId)?.toString() ??
+          "https://live.kuaishou.com/u/$roomId",
     );
   }
 
@@ -745,7 +773,10 @@ class KuaishouSite extends LiveSite {
     List<LivePlayQuality> qualities = [];
 
     try {
-      var qualityList = detail.data["h264"]["adaptationSet"]["representation"];
+      // 优先 h264，缺失时依次回退 h265/flv/hls，
+      // 避免只下发 h265 流时清晰度列表为空、无法播放
+      final root = _playUrlRoot(detail.data);
+      var qualityList = root?["adaptationSet"]["representation"];
 
       for (var quality in qualityList ?? []) {
         qualities.add(
@@ -760,6 +791,23 @@ class KuaishouSite extends LiveSite {
 
     qualities.sort((a, b) => b.sort.compareTo(a.sort));
     return qualities;
+  }
+
+  /// 播放地址根节点：按 h264 → h265 → flv → hls 顺序取第一个有流的节点
+  Map? _playUrlRoot(dynamic data) {
+    if (data is! Map) {
+      return null;
+    }
+    for (final key in const ['h264', 'h265', 'flv', 'hls']) {
+      final node = data[key];
+      if (node is Map && node["adaptationSet"] is Map) {
+        final representation = node["adaptationSet"]["representation"];
+        if (representation is List && representation.isNotEmpty) {
+          return node;
+        }
+      }
+    }
+    return null;
   }
 
   @override
@@ -778,7 +826,21 @@ class KuaishouSite extends LiveSite {
 
   // ==================== Cookie 管理 ====================
 
+  /// Cookie 抓取时间：轮询刷新期间 5 分钟内复用，避免每次都整页 GET
+  DateTime? _cookieFetchedAt;
+  static const Duration _cookieCacheDuration = Duration(minutes: 5);
+
+  /// DID 上报时间：每小时最多上报一次
+  DateTime? _didRegisteredAt;
+  static const Duration _didRegisterInterval = Duration(hours: 1);
+
   Future<void> _getCookie(String url) async {
+    final fetchedAt = _cookieFetchedAt;
+    if (fetchedAt != null &&
+        cookie.isNotEmpty &&
+        DateTime.now().difference(fetchedAt) < _cookieCacheDuration) {
+      return;
+    }
     try {
       final dio = Dio();
       final cookieJar = CookieJar();
@@ -791,9 +853,13 @@ class KuaishouSite extends LiveSite {
       }
       cookieObj = cookieValues;
       cookie = _formatCookieHeader(cookieValues);
+      _cookieFetchedAt = DateTime.now();
     } catch (_) {
       cookieObj = _parseCookieHeader(customCookie);
       cookie = _formatCookieHeader(cookieObj);
+      if (cookie.isNotEmpty) {
+        _cookieFetchedAt = DateTime.now();
+      }
     }
   }
 
@@ -802,7 +868,10 @@ class KuaishouSite extends LiveSite {
     required String liveStreamId,
   }) async {
     try {
-      final kww = resolveServerKww(_currentCookieHeader(), customKww);
+      var kww = resolveServerKww(_currentCookieHeader(), customKww);
+      if (kww.isEmpty) {
+        kww = KuaishouKwwSigner.generate();
+      }
       final result = await HttpClient.instance.getJson(
         "https://live.kuaishou.com/live_api/liveroom/websocketinfo",
         queryParameters: {"liveStreamId": liveStreamId},
@@ -842,14 +911,23 @@ class KuaishouSite extends LiveSite {
   // ==================== DID 注册 ====================
 
   Future<void> _registerDid() async {
+    final lastAt = _didRegisteredAt;
+    if (lastAt != null &&
+        DateTime.now().difference(lastAt) < _didRegisterInterval) {
+      return;
+    }
     var did = cookieObj['did'];
     if (did == null || did.isEmpty) return;
+    // kpn 跟随登录 cookie 的应用域（如 GAME_ZONE），未登录时用网页直播默认值
+    final cookieKpn = cookieObj['kpn']?.toString() ?? '';
+    final effectiveKpn = cookieKpn.isEmpty ? 'KS_GAME_LIVE_PC' : cookieKpn;
     try {
       await HttpClient.instance.postJson(
-        'https://log-sdk.ksapisrv.com/rest/wd/common/log/collect/misc2?v=3.9.49&kpn=KS_GAME_LIVE_PC',
+        'https://log-sdk.ksapisrv.com/rest/wd/common/log/collect/misc2?v=3.9.49&kpn=$effectiveKpn',
         header: _headers,
         data: _buildMisc2Data(did),
       );
+      _didRegisteredAt = DateTime.now();
     } catch (_) {}
   }
 
@@ -933,12 +1011,58 @@ class KuaishouSite extends LiveSite {
     return _imageExtensions.contains(ext);
   }
 
-  int _parseInt(dynamic value) {
-    if (value == null) return 0;
+  /// 解析快手人数：支持 int/double、纯数字字符串与 "1.2万+" 这类格式化字符串。
+  /// 解析失败返回 -1，表示平台未提供可用数值（区别于真实的 0）。
+  static int parseCount(dynamic value) {
+    if (value == null) return -1;
     if (value is int) return value;
-    if (value is String) return int.tryParse(value) ?? 0;
     if (value is double) return value.toInt();
-    return 0;
+    if (value is num) return value.toInt();
+    if (value is String) {
+      final text = value.trim().replaceAll(',', '');
+      if (text.isEmpty) return -1;
+      final wanIndex = text.indexOf('万');
+      if (wanIndex >= 0) {
+        final number = double.tryParse(text.substring(0, wanIndex));
+        if (number != null) {
+          return (number * 10000).round();
+        }
+      }
+      return int.tryParse(text) ?? -1;
+    }
+    return -1;
+  }
+
+  /// 卡片场景的人数：解析失败按 0 展示（卡片没有"未知"语义）
+  static int parseCardOnline(dynamic value) {
+    final count = parseCount(value);
+    return count < 0 ? 0 : count;
+  }
+
+  /// 房间级在线人数：详情页的 gameInfo.watchingCount 是分区聚合观看量
+  /// （如"1万+"），不是单个房间的在线人数，这里只认房间级字段，
+  /// 取不到返回 -1 交由上层保留旧值或走分区列表兜底。
+  static int resolveRoomOnline(Map room) {
+    final liveStream = room["liveStream"] is Map
+        ? room["liveStream"] as Map
+        : const {};
+    final fromStream = parseCount(liveStream["watchingCount"]);
+    if (fromStream >= 0) {
+      return fromStream;
+    }
+    final fromRoom = parseCount(room["watchingCount"]);
+    if (fromRoom >= 0) {
+      return fromRoom;
+    }
+    return -1;
+  }
+
+  /// 快手风控/校验页识别：errorType.type == 22 时页面没有有效直播数据
+  static bool isRiskControlRoom(Map room) {
+    final errorType = room["errorType"] is Map
+        ? room["errorType"] as Map
+        : const {};
+    return errorType["type"]?.toString() == "22";
   }
 
   String _currentCookieHeader() {
