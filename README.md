@@ -1,8 +1,26 @@
-> ### Release
+## Release
+
+本仓库提供 `Release` 安装包与压缩包，见 [GitHub Releases](https://github.com/June6699/dart_simple_live/releases) 页面。
+
+当前提供下面这些平台：
+
+- Android `apk`
+- Android TV 拆分 `apk`
+- Windows `zip`
+- Windows `exe`
+- Linux `zip`
+- Linux `deb`
+- Mac `dmg`
+- iOS `ipa`
+
+## 特别说明
+
+桌面用户可前往 [simple_live_desktop](https://github.com/xiaoyaocz/simple_live_desktop) 体验原作者 [xiaoyaocz](https://github.com/xiaoyaocz) 使用`Rust`重写的客户端，高性能、低内存占用，支持Windows、Linux、Mac。
+
+> [!IMPORTANT]
 >
-> 本仓库提供阶段性 `Release` 安装包与压缩包，见 [GitHub Releases](https://github.com/June6699/dart_simple_live/releases) 页面。
+> 从 Flutter 版迁移关注或观看记录到 Rust 版时，可使用 [配置转换工具](https://show.june6699.top/convert)。转换在浏览器本地完成，不会上传账号 Cookie 或完整配置包。该工具源码见 [simple-live-rust-converter](https://github.com/June6699/simple-live-rust-converter)。
 >
-> 私有开发主仓会更频繁更新；公开仓库只在阶段性整理后同步。
 
 <p align="center">
     <img width="128" src="/assets/logo.png" alt="Simple Live logo">
@@ -58,22 +76,6 @@ Simple Live 会继续保持开源和免费使用。赞助费用主要用于同�
     </td>
   </tr>
 </table>
-
-
-## Release 资产
-
-Release 资产会在 Windows、Android 和 TV 模拟环境完成基础验证后发布。
-
-当前提供这些正式资产：
-
-- Android `apk`
-- Android TV 拆分 `apk`
-- Windows `zip`
-- Linux `zip`
-- Linux `deb`
-- Mac `dmg`
-- iOS `ipa`
-
 ## 远程同步服务
 
 当前远程同步使用临时房间服务，默认直连自建服务器，并保留 Cloudflare Worker 作为备用：
@@ -113,6 +115,14 @@ Release 资产会在 Windows、Android 和 TV 模拟环境完成基础验证后�
 - 支持导入旧版 `simple_live_config.json`，但旧版“其他设置导出”本身通常只包含设置和弹幕屏蔽词，不一定包含关注列表。
 - 支持兼容旧 WebDAV/同步备份里的关注、标签、历史数组格式。
 - 如果旧备份文件仍然提示格式错误，或关注列表没有恢复，可以提交备份文件样例和报错信息用于补充兼容。
+
+## 关注报告分享站
+
+关注列表可以导出后在独立分享站生成网页报告：[https://show.june6699.top](https://show.june6699.top)。
+
+分享站会统计关注数量、标签数、特别关注数和平台分布，也提供标签云、关注时间趋势以及按平台、标签和关键词筛选主播的列表。它只读取关注与标签数据，不要求登录，也不会保存 Cookie、账号 Token、弹幕设置或观看历史。
+
+生成的报告链接默认公开，拿到链接的人可以查看对应快照；报告删除令牌只在创建时返回，并保存在创建者当前浏览器中。分享前请确认主播昵称、标签和关注时间可以公开。
 
 TV 版已在 `Android Emulator - Medium_Phone`（`Android 16 / API 36 / x86_64`）完成基础验证，虎牙、斗鱼、抖音直播可正常播放。TV 播放建议保持 `硬件解码` 开启。
 
