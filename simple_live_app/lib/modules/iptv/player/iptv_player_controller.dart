@@ -20,6 +20,7 @@ import 'package:simple_live_app/modules/live_room/player/player_controller.dart'
         resolvePlayerFullscreenOrientationPolicy,
         shouldRequestAndroidPlayerLandscape,
         shouldUseAndroidPhoneOrientationPolicy;
+import 'package:simple_live_app/services/iptv_line_probe.dart';
 import 'package:simple_live_app/services/iptv_service.dart';
 import 'package:simple_live_app/services/mpv_options_service.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -56,8 +57,12 @@ class IptvPlayerController extends GetxController {
   final Set<String> _failedLineUrls = <String>{};
   /// 当前线路上因缓冲触发的重载次数，缓冲恢复后清零
   int _bufferReloadCount = 0;
-  /// 最近一次实际打开的播放地址，用于丢弃换线后旧线路的迟到错误事件
+  /// 最近一次实际打开的播放地址
   String _openedUrl = "";
+  /// 最近一次调用 player.open 的时间，用于丢弃换线后旧线路迟到的错误事件
+  DateTime _openedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  /// 换线后忽略迟到错误事件的宽限期
+  static const Duration _errorGrace = Duration(milliseconds: 500);
 
   IptvPlayerController() : currentIndex = 0;
 
@@ -80,6 +85,11 @@ class IptvPlayerController extends GetxController {
     await MpvOptionsService.applyToPlayer(player);
     player.stream.error.listen((msg) {
       Log.w("IPTV播放失败: $msg");
+      // 刚 open 新地址时，旧线路可能还有迟到的错误事件，宽限期内忽略，避免误切新线路
+      if (DateTime.now().difference(_openedAt) < _errorGrace) {
+        Log.w("忽略换线宽限期内的迟到错误");
+        return;
+      }
       _autoSwitchOnFailure("播放失败");
     });
     player.stream.volume.listen((v) => currentVolume.value = v);
@@ -89,7 +99,12 @@ class IptvPlayerController extends GetxController {
     player.stream.buffering.listen((buffering) {
       _bufferingTimer?.cancel();
       if (buffering) {
-        _bufferingTimer = Timer(const Duration(seconds: 8), _onBufferingTimeout);
+        // 绑定当前打开地址：定时器触发时若已换线则忽略旧线路遗留状态
+        final openedUrl = _openedUrl;
+        _bufferingTimer = Timer(
+          const Duration(seconds: 8),
+          () => _onBufferingTimeout(openedUrl),
+        );
       } else {
         // 缓冲恢复，当前线路恢复正常
         _bufferReloadCount = 0;
@@ -111,9 +126,15 @@ class IptvPlayerController extends GetxController {
     _bufferReloadCount = 0;
     currentTitle.value = currentChannel.name;
     _bufferingTimer?.cancel();
-    _openedUrl = currentLine.url;
-    player.open(Media(currentLine.url), play: true);
+    _openUrl(currentLine.url);
     showControls();
+  }
+
+  /// 统一打开线路并记录打开时间：错误事件在 [_errorGrace] 宽限期内视为旧线路迟到事件
+  void _openUrl(String url) {
+    _openedUrl = url;
+    _openedAt = DateTime.now();
+    player.open(Media(url), play: true);
   }
 
   /// 当前频道线路探测状态（播放页线路列表用）：0=检测中 1绿 2黄 3红
@@ -146,7 +167,6 @@ class IptvPlayerController extends GetxController {
     final dio = Dio(BaseOptions(
       connectTimeout: const Duration(seconds: 5),
       receiveTimeout: const Duration(seconds: 5),
-      headers: {"Range": "bytes=0-1023"},
     ));
     _probeDio = dio;
     final urls = <String>[];
@@ -157,30 +177,20 @@ class IptvPlayerController extends GetxController {
         lineStatus[l.url] = 0;
       }
     }
-    const concurrency = 10;
-    for (var i = 0; i < urls.length; i += concurrency) {
-      if (_probeCancelled) break;
-      final batch = urls.skip(i).take(concurrency).toList();
-      await Future.wait(batch.map((url) async {
-        final sw = Stopwatch()..start();
-        try {
-          await dio.get(url);
-          final ms = sw.elapsedMilliseconds;
-          _recordProbe(url, ms < 2000 ? 1 : 2, ms);
-        } catch (e) {
-          final ms = sw.elapsedMilliseconds;
-          // 403/401但能连通也算可用，仅网络超时/连接失败标红
-          if (e is DioException && (e.response?.statusCode ?? 0) > 0) {
-            _recordProbe(url, ms < 2000 ? 1 : 2, ms);
-          } else {
-            _recordProbe(url, 3, ms);
-          }
-        }
-      }));
+    try {
+      // worker 池并发探测：播放页线路少，强制复探时同样真实校验可播性
+      await IptvLineProbe.probeAll(
+        dio,
+        urls,
+        isCancelled: () => _probeCancelled,
+        onResult: (url, result) =>
+            _recordProbe(url, result.status, result.latencyMs),
+      );
+    } finally {
+      probing.value = false;
+      if (_probeDio == dio) _probeDio = null;
+      dio.close();
     }
-    probing.value = false;
-    dio.close();
-    if (_probeDio == dio) _probeDio = null;
   }
 
   void _recordProbe(String url, int status, int latencyMs) {
@@ -219,24 +229,22 @@ class IptvPlayerController extends GetxController {
     _failedLineUrls.clear();
     _bufferReloadCount = 0;
     _bufferingTimer?.cancel();
-    _openedUrl = currentLine.url;
     IptvService.instance.setPreferredLineSource(currentLine.sourceName);
-    player.open(Media(currentLine.url), play: true);
+    _openUrl(currentLine.url);
     SmartDialog.showToast("已切换到 ${currentLine.sourceName} 线路");
   }
 
   /// 重新加载当前线路，解决临时卡顿问题
   void reloadCurrent() {
     _bufferingTimer?.cancel();
-    _openedUrl = currentLine.url;
-    player.open(Media(currentLine.url), play: true);
+    _openUrl(currentLine.url);
     showControls();
   }
 
   /// 缓冲超时：先重载当前线路一次，仍缓冲则判定线路不稳定并自动换线
-  void _onBufferingTimeout() {
-    // 定时器触发时若已切到其他地址，说明是旧线路的遗留状态，直接忽略
-    if (_openedUrl != currentLine.url) return;
+  void _onBufferingTimeout(String timerUrl) {
+    // 定时器绑定的是发起时的线路，若期间已换线/重载则忽略旧线路遗留状态
+    if (timerUrl != _openedUrl) return;
     if (_bufferReloadCount < 1) {
       _bufferReloadCount++;
       reloadCurrent();
@@ -247,7 +255,6 @@ class IptvPlayerController extends GetxController {
 
   /// 当前线路不可用时自动切换到本频道下一条未失败的线路，全部失败才提示
   void _autoSwitchOnFailure(String reason) {
-    // 换线后旧线路的迟到错误事件，不再触发新的换线
     if (_openedUrl != currentLine.url) return;
     final lines = currentChannel.lines;
     var next = currentLineIndex + 1;
@@ -263,8 +270,7 @@ class IptvPlayerController extends GetxController {
     currentLineIndex = next;
     _bufferReloadCount = 0;
     _bufferingTimer?.cancel();
-    _openedUrl = currentLine.url;
-    player.open(Media(currentLine.url), play: true);
+    _openUrl(currentLine.url);
     SmartDialog.showToast("$reason，已自动切换到 ${currentLine.sourceName} 线路");
   }
 
