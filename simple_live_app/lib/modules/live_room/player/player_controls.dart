@@ -14,7 +14,7 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/settings/danmu_settings_page.dart';
 import 'package:simple_live_app/widgets/compact_player_bar.dart';
-import 'package:simple_live_app/widgets/corner_clock.dart';
+import 'package:simple_live_app/widgets/player_status_overlay.dart';
 import 'package:simple_live_app/widgets/superchat_card.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:window_manager/window_manager.dart';
@@ -60,10 +60,18 @@ Widget buildFullControls(
       children: [
         const SizedBox.expand(),
         buildDanmuView(videoState, controller),
-        CornerClock(
-          safeArea: padding,
+        Obx(
+          () => PlayerStatusOverlay(
+            safeArea: padding,
+            controlsVisible: controller.showControlsState.value &&
+                !controller.lockControlsState.value,
+          ),
         ),
-        _buildPlayerSuperChatOverlay(controller),
+        _buildPlayerSuperChatOverlay(
+          controller,
+          padding: padding,
+          avoidStatusOverlay: true,
+        ),
         _buildBufferingIndicator(videoState),
         _buildGestureLayer(
           controller,
@@ -172,14 +180,35 @@ Widget _buildPlayerMouseRegion({
   );
 }
 
-Widget _buildPlayerSuperChatOverlay(LiveRoomController controller) {
+Widget _buildPlayerSuperChatOverlay(
+  LiveRoomController controller, {
+  EdgeInsets padding = EdgeInsets.zero,
+  bool avoidStatusOverlay = false,
+}) {
   return Obx(() {
-    if (!AppSettingsController.instance.playershowSuperChat.value) {
+    final settings = AppSettingsController.instance;
+    if (!settings.playershowSuperChat.value) {
       return const SizedBox.shrink();
+    }
+    var bottom = 24.0;
+    if (avoidStatusOverlay) {
+      final controlsVisible = controller.showControlsState.value &&
+          !controller.lockControlsState.value;
+      if (PlayerStatusOverlay.hasVisibleItemAt(
+        settings,
+        AppSettingsController.kPlayerStatusPositionBottomLeft,
+        controlsVisible: controlsVisible,
+      )) {
+        bottom = padding.bottom +
+            12 +
+            (controlsVisible ? PlayerStatusOverlay.controlBarInset : 0) +
+            PlayerStatusOverlay.pillHeight +
+            8;
+      }
     }
     return Positioned(
       left: 24,
-      bottom: 24,
+      bottom: bottom,
       child: PlayerSuperChatOverlay(controller: controller),
     );
   });

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/services/background_playback_service.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
@@ -453,11 +454,11 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
               ],
             ),
           ),
-          // 全屏四角时钟
+          // 全屏时钟与电量
           Padding(
             padding: AppStyle.edgeInsetsA12.copyWith(top: 24),
             child: Text(
-              "四角时钟",
+              "全屏时钟",
               style: Get.textTheme.titleSmall,
             ),
           ),
@@ -465,11 +466,16 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
             child: Column(
               children: [
                 Obx(
-                  () => SettingsSwitch(
-                    title: "全屏四角时钟",
-                    subtitle: "在全屏直播画面角落常驻显示当前时间，不随控制栏隐藏",
-                    value: controller.playerClockEnable.value,
-                    onChanged: controller.setPlayerClockEnable,
+                  () => SettingsMenu<int>(
+                    title: "时钟显示方式",
+                    subtitle: "“呼出控制栏时显示”仅在点击屏幕呼出控制栏时显示，控制栏隐藏后同步隐藏",
+                    value: controller.playerClockDisplayMode.value,
+                    valueMap: const {
+                      0: "关闭",
+                      1: "一直显示",
+                      2: "呼出控制栏时显示",
+                    },
+                    onChanged: controller.setPlayerClockDisplayMode,
                   ),
                 ),
                 AppStyle.divider,
@@ -479,6 +485,7 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                     value: controller.playerClockPosition.value,
                     valueMap: const {
                       0: "左上角",
+                      4: "中上",
                       1: "右上角",
                       2: "左下角",
                       3: "右下角",
@@ -486,6 +493,37 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                     onChanged: controller.setPlayerClockPosition,
                   ),
                 ),
+                if (PlatformUtils.isMobileApp) ...[
+                  AppStyle.divider,
+                  Obx(
+                    () => SettingsMenu<int>(
+                      title: "电量显示方式",
+                      subtitle: "仅在手机端提供；与时钟在同一位置时自动并排显示",
+                      value: controller.playerBatteryDisplayMode.value,
+                      valueMap: const {
+                        0: "关闭",
+                        1: "一直显示",
+                        2: "呼出控制栏时显示",
+                      },
+                      onChanged: controller.setPlayerBatteryDisplayMode,
+                    ),
+                  ),
+                  AppStyle.divider,
+                  Obx(
+                    () => SettingsMenu<int>(
+                      title: "电量位置",
+                      value: controller.playerBatteryPosition.value,
+                      valueMap: const {
+                        0: "左上角",
+                        4: "中上",
+                        1: "右上角",
+                        2: "左下角",
+                        3: "右下角",
+                      },
+                      onChanged: controller.setPlayerBatteryPosition,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
