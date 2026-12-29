@@ -1,0 +1,49 @@
+# Codemagic trial: iOS unsigned IPA only for waynejin7/art_simple_live
+# Place this file at the repository root as codemagic.yaml.
+# No `triggering:` section on purpose: builds start only manually (or via API),
+# so upstream sync pushes never spend free minutes by accident.
+workflows:
+  ios-unsigned:
+    name: iOS unsigned IPA (trial)
+    instance_type: mac_mini_m2
+    # Hard cap to protect the 250 free minutes/month if a build hangs.
+    # Expected duration is ~10-15 min; raise only if a healthy build times out.
+    max_build_duration: 30
+    working_directory: simple_live_app
+    environment:
+      # Same Flutter version as .github/workflows/build-desktop-ios.yml.
+      # If Codemagic does not offer this exact version, change to `stable`
+      # and note the drift vs the GitHub build.
+      flutter: 3.41.9
+      xcode: latest
+      cocoapods: default
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+        - $HOME/Library/Caches/CocoaPods
+    scripts:
+      - name: Show versions and start time
+        script: |
+          date -u +"BUILD_SCRIPT_START_UTC=%Y-%m-%dT%H:%M:%SZ"
+          flutter --version
+          xcodebuild -version
+      - name: Get Flutter packages
+        script: flutter pub get
+      - name: Build unsigned iOS app
+        script: flutter build ios --release --no-codesign
+      - name: Package IPA with versioned name
+        script: |
+          set -euo pipefail
+          app_version=$(grep '^version:' pubspec.yaml | sed 's/^version: *//; s/+.*//')
+          cd build/ios/iphoneos
+          rm -rf Payload
+          mkdir Payload
+          cp -R Runner.app Payload/
+          zip -qr "SimpleLive-iOS-${app_version}-unsigned.ipa" Payload
+          ls -lh "SimpleLive-iOS-${app_version}-unsigned.ipa"
+          date -u +"BUILD_SCRIPT_END_UTC=%Y-%m-%dT%H:%M:%SZ"
+    artifacts:
+      # Artifact paths are relative to the clone (repository) root,
+      # not to working_directory.
+      - simple_live_app/build/ios/iphoneos/*.ipa
+      - /tmp/xcodebuild_logs/*.log
