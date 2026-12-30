@@ -3,7 +3,7 @@ name: Sync upstream and build
 on:
   workflow_dispatch:
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '17 0 * * 1'
 
 permissions:
   contents: write
@@ -50,6 +50,16 @@ jobs:
           # Dispatch an explicit build instead, but only if the repo changed.
           if [ "$(git rev-parse HEAD)" = "${{ github.sha }}" ]; then
             echo "No new upstream changes, skipping build dispatch."
+            exit 0
+          fi
+          # Only build when the sync brought app code, version, or build-config
+          # changes. Docs-only syncs (*.md,.gitignore, LICENSE) merge but
+          # must not trigger a build/release.
+          changed_files="$(git diff --name-only "${{ github.sha}}" HEAD)"
+          echo "Changed files since ${{ github.sha}}:"
+          printf '%s\n' "$changed_files"
+          if! printf '%s\n' "$changed_files" | grep -qvE '(^|/)([^/]*\.md|\.gitignore|LICENSE)$'; then
+            echo "Docs-only sync, skipping build dispatch."
             exit 0
           fi
           # The dispatch can fail transiently right after the push above
